@@ -1,0 +1,102 @@
+import /init.tee.rc
+
+on init
+    setprop sys.usb.configfs 1
+    # TODO: cek dengan 'ls /sys/class/udc' di HP; kalau ADB tidak muncul, nama ini yang diganti
+    setprop sys.usb.controller "musb-hdrc"
+    setprop sys.usb.ffs.aio_compat 0
+    export LD_LIBRARY_PATH /system/lib64:/vendor/lib64:/vendor/lib64/hw
+    setprop crypto.ready 1
+    start boot-hal-1-2
+
+    # Driver touch XOS 16 (vermagic cocok dgn kernel 6.12.58). Urutan = urutan dependensi.
+    # opsMediator sudah ada di ramdisk stock tapi belum dimuat recovery stock.
+    insmod /lib/modules/opsMediator.ko
+    insmod /lib/modules/adaptive-ts.ko
+    insmod /lib/modules/focaltech_ft3683g.ko
+    insmod /lib/modules/gt9916_common.ko
+
+on fs
+    wait /dev/block/platform/soc/11270000.ufshci
+    symlink /dev/block/platform/soc/11270000.ufshci /dev/block/bootdevice
+    install_keyring
+
+on post-fs
+    # persist dibutuhkan mobicore (registry TEE), sama seperti Android normal
+    wait /dev/block/by-name/persist
+    mount ext4 /dev/block/by-name/persist /mnt/vendor/persist nosuid nodev noatime
+
+on boot
+    setprop sys.usb.config adb
+
+on post-fs-data
+    start health-hal-2-1
+
+on boot
+    start mtk.plpath.utils.link
+
+on property:persist.vendor.mtk.pl_lnk=1
+    symlink /dev/block/mapper/pl_a /dev/block/by-name/preloader_raw_a
+    symlink /dev/block/mapper/pl_b /dev/block/by-name/preloader_raw_b
+    symlink /dev/block/mapper/pl_a /dev/block/platform/bootdevice/by-name/preloader_raw_a
+    symlink /dev/block/mapper/pl_b /dev/block/platform/bootdevice/by-name/preloader_raw_b
+    symlink /dev/block/by-name/lk1 /dev/block/by-name/bootloader1
+    symlink /dev/block/by-name/lk2 /dev/block/by-name/bootloader2
+
+on property:vendor.mtk.boot0_linka=1
+    symlink /dev/block/sda /dev/block/mmcblk0boot0
+on property:vendor.mtk.boot0_linkb=1
+    symlink /dev/block/sdb /dev/block/mmcblk0boot0
+on property:vendor.mtk.boot0_linkc=1
+    symlink /dev/block/sdc /dev/block/mmcblk0boot0
+on property:vendor.mtk.boot1_linka=1
+    symlink /dev/block/sda /dev/block/mmcblk0boot1
+on property:vendor.mtk.boot1_linkb=1
+    symlink /dev/block/sdb /dev/block/mmcblk0boot1
+on property:vendor.mtk.boot1_linkc=1
+    symlink /dev/block/sdc /dev/block/mmcblk0boot1
+
+service mtk.plpath.utils.link /system/bin/mtk_plpath_utils
+    class main
+    user root
+    group root system
+    oneshot
+    disabled
+    seclabel u:r:recovery:s0
+
+# ---- Jalur A: service TEE XOS 16 apa adanya (AIDL) ----
+service vendor.gatekeeper-aidl /vendor/bin/hw/android.hardware.gatekeeper-service.trustonic
+    user root
+    group root
+    disabled
+    seclabel u:r:recovery:s0
+
+service vendor.keymint-trustonic /vendor/bin/hw/android.hardware.security.keymint@3.0-service.trustonic --rkp_version=v1
+    user root
+    group root
+    disabled
+    seclabel u:r:recovery:s0
+
+# ---- Jalur B (cadangan, HIDL lama dari tree XOS 15): aktifkan dengan menghapus '#' ----
+# service vendor.gatekeeper-1-0 /vendor/bin/hw/android.hardware.gatekeeper@1.0-service
+#     interface android.hardware.gatekeeper@1.0::IGatekeeper default
+#     user root
+#     group root
+#     disabled
+#     seclabel u:r:recovery:s0
+
+on property:ro.crypto.state=encrypted && property:ro.boot.dynamic_partitions=true
+    start mobicore
+
+# Sama seperti XOS 16 asli: service HAL baru jalan setelah daemon Trustonic siap
+on property:ro.vendor.trustonic.ready=true
+    start vendor.gatekeeper-aidl
+    start vendor.keymint-trustonic
+
+# Cadangan kalau properti di atas tidak ter-set di recovery
+on property:init.svc.mobicore=running
+    start vendor.gatekeeper-aidl
+    start vendor.keymint-trustonic
+
+on property:servicemanager.ready=true
+    setprop sys.boot_completed 1

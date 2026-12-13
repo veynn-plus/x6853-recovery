@@ -1,0 +1,85 @@
+name: Build TWRP X6853 (XOS 16)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    steps:
+      - name: Maximize build space
+        uses: easimon/maximize-build-space@v10
+        with:
+          root-reserve-mb: 6144
+          swap-size-mb: 8192
+          remove-dotnet: 'true'
+          remove-android: 'true'
+          remove-haskell: 'true'
+          remove-codeql: 'true'
+          remove-docker-images: 'true'
+
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git-core gnupg flex bison build-essential zip curl \
+            zlib1g-dev libc6-dev-i386 libncurses5 x11proto-core-dev libx11-dev lib32z1-dev \
+            libgl1-mesa-dev libxml2-utils xsltproc unzip fontconfig python3 python-is-python3 \
+            bc libssl-dev ccache lz4 cpio rsync
+          mkdir -p ~/bin
+          curl -s https://storage.googleapis.com/git-repo-downloads/repo -o ~/bin/repo
+          chmod +x ~/bin/repo
+          git config --global user.email "ci@example.com"
+          git config --global user.name "ci"
+          git config --global color.ui false
+
+      - name: Sync TWRP 12.1 minimal manifest
+        run: |
+          export PATH=~/bin:$PATH
+          mkdir -p twrp && cd twrp
+          repo init --depth=1 -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git -b twrp-12.1
+          repo sync -c -j"$(nproc --all)" --force-sync --no-clone-bundle --no-tags
+
+      - name: Add device trees
+        run: |
+          cd twrp
+          mkdir -p device/infinix/X6853
+          cp -a "$GITHUB_WORKSPACE"/device-tree/. device/infinix/X6853/
+          git clone --depth=1 -b fox_12.1-tranos15 \
+            https://github.com/transsion-mt6789-recovery/twrp-device_transsion_mt6789-common \
+            device/transsion/mt6789-common
+          # Buang blob TEE XOS 15 yang bentrok, lalu timpa dengan versi XOS 16 dari HP
+          C=device/transsion/mt6789-common/recovery/root
+          rm -rf "$C/vendor/app/mcRegistry" "$C"/vendor/etc/vintf/manifest/*trustonic*.xml
+          cp -a device/infinix/X6853/recovery/root/. "$C"/
+          find "$C/vendor/bin" -type f -exec chmod 755 {} +
+
+      - name: Build vendor_boot
+        run: |
+          cd twrp
+          set +e +u
+          source build/envsetup.sh
+          lunch twrp_X6853-eng
+          export ALLOW_MISSING_DEPENDENCIES=true
+          mka adbd vendorbootimage -j"$(nproc --all)"
+
+      - name: Package outputs
+        if: always()
+        run: |
+          cd twrp
+          P=out/target/product/X6853
+          ls -la "$P" || true
+          tar czf "$GITHUB_WORKSPACE/recovery_root.tgz" -C "$P" recovery 2>/dev/null || true
+          cp out/error.log "$GITHUB_WORKSPACE/error.log" 2>/dev/null || true
+          cp "$P/vendor_boot.img" "$GITHUB_WORKSPACE/vendor_boot_build.img" 2>/dev/null || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: x6853-twrp-output
+          path: |
+            vendor_boot_build.img
+            recovery_root.tgz
+            error.log
