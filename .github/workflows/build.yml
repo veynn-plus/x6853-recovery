@@ -8,11 +8,20 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 360
     steps:
+      - name: Pre-clean runner (buang paket bawaan runner yang tidak dipakai)
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /opt/hostedtoolcache /usr/local/share/boost /usr/share/swift \
+            /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/az \
+            /usr/lib/google-cloud-sdk /usr/lib/jvm /usr/local/julia* /usr/share/miniconda \
+            /usr/local/share/chromium /usr/local/share/powershell /opt/microsoft || true
+          df -h / | tail -1
+
       - name: Maximize build space
         uses: easimon/maximize-build-space@v10
         with:
-          root-reserve-mb: 6144
-          swap-size-mb: 8192
+          root-reserve-mb: 3072
+          swap-size-mb: 4096
           remove-dotnet: 'true'
           remove-android: 'true'
           remove-haskell: 'true'
@@ -40,7 +49,16 @@ jobs:
           export PATH=~/bin:$PATH
           mkdir -p twrp && cd twrp
           repo init --depth=1 -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git -b twrp-12.1
-          repo sync -c -j"$(nproc --all)" --force-sync --no-clone-bundle --no-tags
+          # catat sisa disk tiap 60 detik supaya kelihatan di log
+          ( while sleep 60; do df -h . | tail -1; done ) &
+          LOGGER=$!
+          for i in 1 2 3; do
+            repo sync -c -j4 --force-sync --no-clone-bundle --no-tags --optimized-fetch && break
+            echo "sync gagal, ulangi ($i)"; df -h . | tail -1
+          done
+          kill $LOGGER 2>/dev/null || true
+          df -h . | tail -1
+          du -sh .repo || true
 
       - name: Add device trees
         run: |
