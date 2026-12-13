@@ -8,13 +8,12 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 360
     steps:
-      - name: Pre-clean runner (buang paket bawaan runner yang tidak dipakai)
+      - name: Pre-clean runner (hanya yang besar dan aman)
+        timeout-minutes: 10
         run: |
           df -h / | tail -1
           sudo rm -rf /opt/hostedtoolcache /usr/local/share/boost /usr/share/swift \
-            /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/az \
-            /usr/lib/google-cloud-sdk /usr/lib/jvm /usr/local/julia* /usr/share/miniconda \
-            /usr/local/share/chromium /usr/local/share/powershell /opt/microsoft || true
+            /usr/local/.ghcup /opt/ghc /usr/share/miniconda /usr/local/julia* || true
           df -h / | tail -1
 
       - name: Maximize build space
@@ -31,14 +30,17 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install dependencies
+        timeout-minutes: 15
+        env:
+          DEBIAN_FRONTEND: noninteractive
         run: |
           sudo apt-get update
-          sudo apt-get install -y git-core gnupg flex bison build-essential zip curl \
+          sudo -E apt-get install -y -o DPkg::Lock::Timeout=120 git-core gnupg flex bison build-essential zip curl \
             zlib1g-dev libc6-dev-i386 libncurses5 x11proto-core-dev libx11-dev lib32z1-dev \
             libgl1-mesa-dev libxml2-utils xsltproc unzip fontconfig python3 python-is-python3 \
             bc libssl-dev ccache lz4 cpio rsync
           mkdir -p ~/bin
-          curl -s https://storage.googleapis.com/git-repo-downloads/repo -o ~/bin/repo
+          curl -s --max-time 120 https://storage.googleapis.com/git-repo-downloads/repo -o ~/bin/repo
           chmod +x ~/bin/repo
           git config --global user.email "ci@example.com"
           git config --global user.name "ci"
