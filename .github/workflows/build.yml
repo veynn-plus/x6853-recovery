@@ -77,13 +77,26 @@ jobs:
           find "$C/vendor/bin" -type f -exec chmod 755 {} +
 
       - name: Build vendor_boot
+        timeout-minutes: 330
         run: |
           cd twrp
           set +e +u
+          # jumlah job paralel disesuaikan RAM runner (1 job per ~4 GB), supaya tidak kehabisan memori
+          J=$(awk '/MemTotal/{printf "%d", $2/1024/1024/4}' /proc/meminfo)
+          N=$(nproc --all)
+          [ "$J" -lt 1 ] && J=1
+          [ "$J" -gt "$N" ] && J=$N
+          echo "RAM runner: $(free -m | awk '/Mem:/{print $2}') MB, job paralel: $J"
+          # pantau RAM/swap/disk tiap 60 detik, kelihatan di log kalau runner mulai sesak
+          ( while sleep 60; do echo "[mon] $(free -m | awk '/Mem:/{print "ram_avail="$7"MB"}') $(free -m | awk '/Swap:/{print "swap_used="$3"MB"}') $(df -h . | awk 'NR==2{print "disk_avail="$4}')"; done ) &
+          MON=$!
           source build/envsetup.sh
           lunch twrp_X6853-eng
           export ALLOW_MISSING_DEPENDENCIES=true
-          mka adbd vendorbootimage -j"$(nproc --all)"
+          mka adbd vendorbootimage -j"$J"
+          RC=$?
+          kill $MON 2>/dev/null
+          exit $RC
 
       - name: Package outputs
         if: always()
