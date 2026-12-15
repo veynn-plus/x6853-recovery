@@ -20,3 +20,11 @@ override TW_LOAD_VENDOR_BOOT_MODULES := false
 #  - common memakai PLATFORM_SECURITY_PATCH := 2099-12-31 (hack).
 #  - Kalau PIN gagal, coba ganti ke nilai asli HP: 2026-10-05
 #    (ubah di sini dengan 'override' lalu build ulang).
+
+# Nilai ASLI HP (getprop 15 Des 2026): release 16, security_patch 2026-11-05.
+# Menimpa hack common (99.87.36 / 2099-12-31) supaya KeyMint tidak diberi nilai "dari masa depan".
+PLATFORM_VERSION := 16
+PLATFORM_VERSION_LAST_STABLE := 16
+PLATFORM_SECURITY_PATCH := 2026-11-05
+VENDOR_SECURITY_PATCH := 2026-11-05
+BOOT_SECURITY_PATCH := 2026-11-05
